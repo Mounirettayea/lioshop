@@ -108,7 +108,7 @@ useEffect(()=>{
   return ()=>{cancelled=true};
 },[]);
 const [customerName,setCustomerName]=useState(''),[customerPhone,setCustomerPhone]=useState(''),[customerEmail,setCustomerEmail]=useState(''),[customerCity,setCustomerCity]=useState(''),[customerAddress,setCustomerAddress]=useState('');
-const [selectedSize,setSelectedSize]=useState(''),[selectedColor,setSelectedColor]=useState(''),[orderQuantity,setOrderQuantity]=useState(1),[orderSuccess,setOrderSuccess]=useState(''),[detailImage,setDetailImage]=useState(''),[detailVideoActive,setDetailVideoActive]=useState(false),[detailVideoIndex,setDetailVideoIndex]=useState(0);
+const [selectedSize,setSelectedSize]=useState(''),[selectedColor,setSelectedColor]=useState(''),[orderQuantity,setOrderQuantity]=useState(1),[orderSuccess,setOrderSuccess]=useState(''),[isSubmitting,setIsSubmitting]=useState(false),[detailImage,setDetailImage]=useState(''),[detailVideoActive,setDetailVideoActive]=useState(false),[detailVideoIndex,setDetailVideoIndex]=useState(0);
 const salesMatch=window.location.pathname.match(/^\/sell\/([^/]+)\/?$/);const isSalesLanding=!!salesMatch;const detailId=salesMatch?decodeURIComponent(salesMatch[1]):new URLSearchParams(window.location.search).get('product');
 const detailProduct=detailId?products.find(p=>p.id===detailId):undefined;
 useEffect(()=>{
@@ -153,13 +153,37 @@ function selectCategory(c:Category){const normalized:Category=c==='Femmes'?'نس
 function qty(id:string,d:number){const product=products.find(item=>item.id===id);const current=cart[id]||0;if(d>0&&product?.stockQuantity!==undefined&&current>=product.stockQuantity){setNotice(product.stockQuantity===0?'هاد المنتج سالا من المخزون.':'الكمية المطلوبة كتفوت المخزون المتوفر.');return;}setCart(c=>{const n={...c,[id]:(c[id]||0)+d};if(n[id]<=0){delete n[id];setCartColors(colors=>{const next={...colors};delete next[id];return next});setCartSizes(sizes=>{const next={...sizes};delete next[id];return next})}return n})}
 function colorCss(value:string){const v=value.trim().toLowerCase();if(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(v))return v;const map:Record<string,string>={'noir':'#171717','black':'#171717','noire':'#171717','أسود':'#171717','اسود':'#171717','blanc':'#ffffff','white':'#ffffff','أبيض':'#ffffff','ابيض':'#ffffff','beige':'#d8c5a5','بيج':'#d8c5a5','gris':'#929292','gray':'#929292','grey':'#929292','رمادي':'#929292','rouge':'#b32635','red':'#c62828','أحمر':'#c62828','احمر':'#c62828','bordeaux':'#741b2b','burgundy':'#741b2b','maroon':'#741b2b','bleu':'#2456a6','blue':'#2456a6','أزرق':'#2456a6','ازرق':'#2456a6','navy':'#172b4d','vert':'#27834a','green':'#27834a','أخضر':'#27834a','اخضر':'#27834a','jaune':'#f2d33d','yellow':'#f2d33d','أصفر':'#f2d33d','اصفر':'#f2d33d','rose':'#e7a3b5','pink':'#e7a3b5','marron':'#795548','brown':'#795548','بني':'#795548','orange':'#ed8b23','violet':'#7546a5','purple':'#7546a5'};return map[v]||'#c9c2b8';}
 function openProduct(id:string){window.location.href='/?product='+encodeURIComponent(id)}
-function orderDirect(product:Product){
+async function submitOrder(items:{product_id:string;quantity:number;selected_size:string|null;selected_color:string|null}[]){
+  if(!db){setNotice('خدمة الطلبات غير متاحة حالياً. عاود المحاولة من بعد.');return null;}
+  setIsSubmitting(true);
+  try{
+    const {data,error}=await db.rpc('submit_cart_order',{
+      p_customer_name:customerName.trim(),
+      p_customer_phone:customerPhone.trim(),
+      p_customer_city:customerCity.trim(),
+      p_customer_address:customerAddress.trim(),
+      p_customer_email:customerEmail.trim()||null,
+      p_items:items
+    });
+    if(error)throw error;
+    return data as {order_number?:number;order_id?:string;total?:number};
+  }catch(error){
+    setNotice(error instanceof Error?error.message:'تعذر تسجيل الطلب. حاول مرة أخرى.');
+    return null;
+  }finally{setIsSubmitting(false);}
+}
+async function orderDirect(product:Product){
+  if(isSubmitting)return;
   if(!customerName.trim()||!customerPhone.trim()||!customerCity.trim()||!customerAddress.trim()){setNotice('عافاك عمر معلومات التوصيل كاملة');return;}
   if(!/^\+?\d{8,15}$/.test(customerPhone.replace(/[\s()-]/g,''))){setNotice('دخل رقم هاتف صحيح');return;}
   if(!Number.isInteger(orderQuantity)||orderQuantity<1){setNotice('الكمية المطلوبة غير صحيحة');return;}
   if(product.stockQuantity!==undefined&&orderQuantity>product.stockQuantity){setNotice(product.stockQuantity===0?'هاد المنتج سالا من المخزون.':'الكمية المطلوبة ما بقاتش متوفرة كاملة.');return;}
   if(!/^\d{10,15}$/.test(WHATSAPP_NUMBER)){setNotice('رقم واتساب غير صالح، راجع إعدادات المتجر');return;}
+  const whatsappWindow=window.open('about:blank','_blank');
+  const order=await submitOrder([{product_id:product.id,quantity:orderQuantity,selected_size:selectedSize||product.sizes[0]||null,selected_color:selectedColor||product.colors[0]||null}]);
+  if(!order){whatsappWindow?.close();return;}
   const message=`🛍️ طلب جديد من LioShop.ma
+رقم الطلب: #${order.order_number??'—'}
 
 المنتج: ${product.name}
 الثمن: ${money(product.price)}
@@ -167,19 +191,22 @@ function orderDirect(product:Product){
 المقاس: ${selectedSize||product.sizes[0]||'غير محدد'}
 اللون: ${selectedColor||product.colors[0]||'غير محدد'}
 رمز المنتج: ${product.id}
-المجموع: ${money(product.price*orderQuantity)}
+المجموع: ${money(Number(order.total??product.price*orderQuantity))}
 
 معلومات الزبون:
 الاسم: ${customerName.trim()}
 الهاتف: ${customerPhone.trim()}
+البريد الإلكتروني: ${customerEmail.trim()||'غير متوفر'}
 المدينة: ${customerCity.trim()}
 العنوان: ${customerAddress.trim()}
 
 المرجو تأكيد الطلب.`;
-  window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`,'_blank','noopener,noreferrer');
-  setOrderSuccess('تفتح واتساب برسالة الطلب. ضغط على إرسال باش يوصلنا الطلب.');
+  const whatsappUrl=`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
+  if(whatsappWindow)whatsappWindow.location.href=whatsappUrl;else window.location.href=whatsappUrl;
+  setOrderSuccess('تسجل الطلب بنجاح. كمل التأكيد برسالة واتساب.');
 }
-function orderWhatsApp(){
+async function orderWhatsApp(){
+  if(isSubmitting)return;
   if(cartItems.length===0){setNotice('السلة ديالك خاوية');return;}
   if(!customerName.trim()||!customerPhone.trim()||!customerCity.trim()||!customerAddress.trim()){
     setNotice('عافاك عمر الاسم ورقم الهاتف والمدينة والعنوان');
@@ -195,10 +222,13 @@ function orderWhatsApp(){
   }
   const unavailable=cartItems.find(p=>p.stockQuantity!==undefined&&cart[p.id]>p.stockQuantity);
   if(unavailable){setNotice(unavailable.stockQuantity===0?`المنتج ${unavailable.name} سالا من المخزون.`:`الكمية المطلوبة من ${unavailable.name} كتفوت المخزون المتوفر.`);return;}
+  const whatsappWindow=window.open('about:blank','_blank');
+  const order=await submitOrder(cartItems.map(p=>({product_id:p.id,quantity:cart[p.id],selected_size:cartSizes[p.id]||p.sizes[0]||null,selected_color:cartColors[p.id]||p.colors[0]||null})));
+  if(!order){whatsappWindow?.close();return;}
   const orderLines=cartItems.map(p=>`- ${p.name} | رمز المنتج: ${p.id} | الكمية: ${cart[p.id]} | المقاس: ${cartSizes[p.id]||p.sizes[0]||'غير محدد'} | اللون: ${cartColors[p.id]||p.colors[0]||'غير محدد'} | الثمن: ${money(p.price*cart[p.id])}`).join('\n');
-  const message=`🛍️ طلب جديد من LioShop.ma\n\nالمنتجات:\n${orderLines}\n\nالمجموع: ${money(cartTotal)}\n\nمعلومات الزبون:\nالاسم: ${customerName.trim()}\nالهاتف: ${customerPhone.trim()}\nالبريد الإلكتروني: ${customerEmail.trim()||'غير متوفر'}\nالمدينة: ${customerCity.trim()}\nالعنوان: ${customerAddress.trim()}\n\nالمرجو تأكيد الطلب.`;
+  const message=`🛍️ طلب جديد من LioShop.ma\nرقم الطلب: #${order.order_number??'—'}\n\nالمنتجات:\n${orderLines}\n\nالمجموع: ${money(Number(order.total??cartTotal))}\n\nمعلومات الزبون:\nالاسم: ${customerName.trim()}\nالهاتف: ${customerPhone.trim()}\nالبريد الإلكتروني: ${customerEmail.trim()||'غير متوفر'}\nالمدينة: ${customerCity.trim()}\nالعنوان: ${customerAddress.trim()}\n\nالمرجو تأكيد الطلب.`;
   const whatsappUrl=`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`;
-  window.location.href=whatsappUrl;
+  if(whatsappWindow)whatsappWindow.location.href=whatsappUrl;else window.location.href=whatsappUrl;
 }
 
 
