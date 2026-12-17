@@ -91,10 +91,13 @@ useEffect(()=>{
       if(cancelled)return;
       if(productResult.error) throw productResult.error;
 
-      // التصنيفات اختيارية: لا نخليوش تعطل ظهور المنتجات.
-      const categoryResult = await db.from('categories').select('id,name');
-      if(cancelled)return;
-      const categoryNames=new Map<string,string>(((categoryResult.data??[]) as DbCategory[]).map(c=>[c.id,c.name]));
+      // التصنيفات اختيارية: إذا فشل طلبها نعرض المنتجات بتصنيف عام.
+      let categoryNames=new Map<string,string>();
+      try {
+        const categoryResult = await db.from('categories').select('id,name');
+        if(cancelled)return;
+        if(!categoryResult.error) categoryNames=new Map<string,string>(((categoryResult.data??[]) as DbCategory[]).map(c=>[c.id,c.name]));
+      } catch { /* Product catalogue must remain visible if categories fail. */ }
       const mapped=((productResult.data??[]) as DbProduct[]).filter(p=>p.is_active).map(p=>{
         const rawCategory=p.category_id?categoryNames.get(p.category_id)??'':'';
         const normalized=rawCategory.toLowerCase();
