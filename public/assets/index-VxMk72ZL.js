@@ -96,19 +96,34 @@ const cartItems=products.filter(p=>cart[p.id]),cartCount=Object.values(cart).red
 function selectCategory(c:Category){setCategory(c);setMenuOpen(false);document.getElementById('collection')?.scrollIntoView({behavior:'smooth'});}
 function add(id:string){setCart(c=>({...c,[id]:(c[id]||0)+1}));setNotice('Produit ajouté au panier');window.setTimeout(()=>setNotice(''),2200)}
 function qty(id:string,d:number){setCart(c=>{const n={...c,[id]:(c[id]||0)+d};if(n[id]<=0)delete n[id];return n})}
-function orderWhatsApp(){
+async function orderWhatsApp(){
   if(cartItems.length===0){setNotice('السلة ديالك خاوية');return;}
   if(!customerName.trim()||!customerPhone.trim()||!customerCity.trim()||!customerAddress.trim()){
-    setNotice('عافاك عمر جميع معلومات التوصيل');
-    return;
+    setNotice('عافاك عمر جميع معلومات التوصيل');return;
   }
-  if(WHATSAPP_NUMBER==='212XXXXXXXXX'){
-    setNotice('بدّل رقم واتساب في الكود قبل استقبال الطلبات');
-    return;
-  }
-  const orderLines=cartItems.map(p=>`- ${p.name} | الكمية: ${cart[p.id]} | الثمن: ${money(p.price*cart[p.id])}`).join('\n');
-  const message=`🛍️ طلب جديد من LioShop.ma\n\nالمنتجات:\n${orderLines}\n\nالمجموع: ${money(cartTotal)}\n\nمعلومات الزبون:\nالاسم: ${customerName}\nالهاتف: ${customerPhone}\nالمدينة: ${customerCity}\nالعنوان: ${customerAddress}\n\nالمرجو تأكيد الطلب ومصاريف التوصيل.`;
-  window.open(`https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(message)}`,'_blank','noopener,noreferrer');
+  if(!SUPABASE_URL || !SUPABASE_KEY){setNotice('قاعدة البيانات غير مربوطة');return;}
+  try{
+    const response=await fetch(SUPABASE_URL+'/rest/v1/rpc/submit_cart_order',{
+      method:'POST',
+      headers:{apikey:SUPABASE_KEY,Authorization:'Bearer '+SUPABASE_KEY,'Content-Type':'application/json'},
+      body:JSON.stringify({
+        p_customer_name:customerName,p_customer_phone:customerPhone,p_customer_city:customerCity,
+        p_customer_address:customerAddress,p_customer_email:null,
+        p_items:cartItems.map(p=>({product_id:p.id,quantity:cart[p.id]}))
+      })
+    });
+    const result=await response.json();
+    if(!response.ok) throw new Error(result.message||result.details||'تعذر تسجيل الطلب');
+    const orderNumber=result.order_number;
+    if(WHATSAPP_NUMBER!=='212XXXXXXXXX'){
+      const orderLines=cartItems.map(p=>'- '+p.name+' | الكمية: '+cart[p.id]+' | الثمن: '+money(p.price*cart[p.id])).join('\n');
+      const message='🛍️ طلب جديد من LioShop.ma\nرقم الطلب: '+orderNumber+'\n\nالمنتجات:\n'+orderLines+'\n\nالمجموع: '+money(cartTotal)+'\n\nالاسم: '+customerName+'\nالهاتف: '+customerPhone+'\nالمدينة: '+customerCity+'\nالعنوان: '+customerAddress;
+      window.open('https://wa.me/'+WHATSAPP_NUMBER+'?text='+encodeURIComponent(message),'_blank','noopener,noreferrer');
+    }
+    setCart({});setCartOpen(false);
+    setNotice('تم تسجيل طلبك بنجاح. رقم الطلب: '+orderNumber);
+    window.setTimeout(()=>setNotice(''),5000);
+  }catch(error:any){setNotice(error?.message||'وقع مشكل أثناء تسجيل الطلب');}
 }
 return <div className="site-shell"><div className="announcement">LIVRAISON PARTOUT AU MAROC <span>✦</span> NOUVELLE COLLECTION DISPONIBLE</div>
 <header className="header"><button className="icon-button mobile-menu" aria-label="Ouvrir le menu" onClick={()=>setMenuOpen(!menuOpen)}>{menuOpen?<X size={21}/>:<Menu size={21}/>}</button><a className="brand" href="#"><span className="brand-mark"><Crown size={19}/></span><span className="brand-name">Lio<span>Shop</span></span></a>
