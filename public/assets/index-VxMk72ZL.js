@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Search, ShoppingBag, Menu, X, Heart, ArrowUpRight, Crown, Shirt, Baby, Sparkles, Plus, Minus, Trash2 } from 'lucide-react';
 type Category = 'Tout' | 'Femmes' | 'Hommes' | 'Enfants';
-type Product = {id:number;name:string;category:Exclude<Category,'Tout'>;price:number;oldPrice?:number;label?:string;image:string};
-const products: Product[] = [
+type Product = {id:string;name:string;category:Exclude<Category,'Tout'>;price:number;oldPrice?:number;label?:string;image:string};
+const fallbackProducts: Product[] = [
   {
     id: 1,
     name: 'Veste Urban Classic',
@@ -67,16 +67,35 @@ const products: Product[] = [
   },
 ];
 const money=(n:number)=>`${n.toLocaleString('fr-MA')} DH`;
+const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string;
+const SUPABASE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string;
 // بدّل هاد الرقم برقم واتساب ديالك بصيغة دولية بلا + ولا مسافات.
 const WHATSAPP_NUMBER = '212XXXXXXXXX';
 export default function App(){
-const [category,setCategory]=useState<Category>('Tout'),[search,setSearch]=useState(''),[cart,setCart]=useState<Record<number,number>>({}),[cartOpen,setCartOpen]=useState(false),[menuOpen,setMenuOpen]=useState(false),[favorites,setFavorites]=useState<number[]>([]),[notice,setNotice]=useState('');
+const [products,setProducts]=useState<Product[]>(fallbackProducts),[category,setCategory]=useState<Category>('Tout'),[search,setSearch]=useState(''),[cart,setCart]=useState<Record<string,number>>({}),[cartOpen,setCartOpen]=useState(false),[menuOpen,setMenuOpen]=useState(false),[favorites,setFavorites]=useState<string[]>([]),[notice,setNotice]=useState('');
+useEffect(()=>{
+  if(!SUPABASE_URL || !SUPABASE_KEY) return;
+  const headers={apikey:SUPABASE_KEY,Authorization:'Bearer '+SUPABASE_KEY};
+  Promise.all([
+    fetch(SUPABASE_URL+'/rest/v1/categories?select=id,slug,name',{headers}).then(r=>{if(!r.ok)throw new Error('categories');return r.json()}),
+    fetch(SUPABASE_URL+'/rest/v1/products?select=*&is_active=eq.true&order=created_at.desc',{headers}).then(r=>{if(!r.ok)throw new Error('products');return r.json()})
+  ]).then(([cats,rows])=>{
+    const categoryMap=Object.fromEntries(cats.map((c:any)=>[c.id,c.slug]));
+    const mapped=rows.map((p:any)=>({
+      id:String(p.id),name:p.name,category:categoryMap[p.category_id]==='men'?'Hommes':categoryMap[p.category_id]==='kids'?'Enfants':'Femmes',
+      price:Number(p.price),oldPrice:p.compare_at_price?Number(p.compare_at_price):undefined,
+      label:p.is_promotion?'PROMOTION':p.is_new_arrival?'NOUVEAU':p.is_best_seller?'BEST-SELLER':undefined,
+      image:p.image_url||(p.images&&p.images[0])||'https://images.unsplash.com/photo-1441986300917-64674bd600d8?auto=format&fit=crop&w=900&q=85'
+    }));
+    setProducts(mapped);
+  }).catch(()=>setNotice('تعذر تحميل المنتجات. حاول مرة أخرى لاحقاً.'));
+},[]);
 const [customerName,setCustomerName]=useState(''),[customerPhone,setCustomerPhone]=useState(''),[customerCity,setCustomerCity]=useState(''),[customerAddress,setCustomerAddress]=useState('');
-const visible=useMemo(()=>products.filter(p=>(category==='Tout'||p.category===category)&&p.name.toLowerCase().includes(search.toLowerCase())),[category,search]);
+const visible=useMemo(()=>products.filter(p=>(category==='Tout'||p.category===category)&&p.name.toLowerCase().includes(search.toLowerCase())),[products,category,search]);
 const cartItems=products.filter(p=>cart[p.id]),cartCount=Object.values(cart).reduce((s,n)=>s+n,0),cartTotal=cartItems.reduce((s,p)=>s+p.price*cart[p.id],0);
 function selectCategory(c:Category){setCategory(c);setMenuOpen(false);document.getElementById('collection')?.scrollIntoView({behavior:'smooth'});}
-function add(id:number){setCart(c=>({...c,[id]:(c[id]||0)+1}));setNotice('Produit ajouté au panier');window.setTimeout(()=>setNotice(''),2200)}
-function qty(id:number,d:number){setCart(c=>{const n={...c,[id]:(c[id]||0)+d};if(n[id]<=0)delete n[id];return n})}
+function add(id:string){setCart(c=>({...c,[id]:(c[id]||0)+1}));setNotice('Produit ajouté au panier');window.setTimeout(()=>setNotice(''),2200)}
+function qty(id:string,d:number){setCart(c=>{const n={...c,[id]:(c[id]||0)+d};if(n[id]<=0)delete n[id];return n})}
 function orderWhatsApp(){
   if(cartItems.length===0){setNotice('السلة ديالك خاوية');return;}
   if(!customerName.trim()||!customerPhone.trim()||!customerCity.trim()||!customerAddress.trim()){
